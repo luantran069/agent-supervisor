@@ -42,6 +42,46 @@ repo-relative folders the session must never delete or move, for example
 `AGENT_SUPERVISOR_KEEP_DIRS="db/migrations,test/fixtures"`. See "Data to keep"
 below.
 
+## Desktop app mode
+
+In the Claude desktop app, `/agent-supervisor <task>` starts the run as an
+ordinary app session, so it shows in the sidebar and you can open, watch and
+steer it. The Agent SDK is not involved: the policy is enforced by a hook.
+
+Register the hook once in `~/.claude/settings.json` (Node 22.18 or later runs
+the TypeScript directly; use the absolute path of that `node`):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "/path/to/node ~/.claude/skills/agent-supervisor/src/app-hook.ts", "timeout": 30 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "/path/to/node ~/.claude/skills/agent-supervisor/src/app-hook.ts", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+- A session whose prompt has the marker line `[agent-supervisor run]` (or
+  `[agent-supervisor run computer-use]`) is registered in
+  `logs/app-sessions/<session id>.json` and gets the unattended-run
+  instructions as context. A resumed run whose transcript starts with the
+  marker is registered again.
+- For registered sessions, every tool call goes through `guardToolCall`, and
+  AskUserQuestion is answered as in CLI mode. The app's own task-list tools
+  (`mcp__ccd_turn__*`) are let through. Events are logged with `"mode":"app"`.
+- Every other session gets no output (about 60 ms per tool call).
+- The skill starts the session in Bypass permissions mode (falling back to
+  Auto), so the hook is the only gate, as in CLI mode.
+- `--cli`, `--resume` and `--max-turns` use CLI mode (the Agent SDK runner).
+
+Limits: if Node itself cannot start, Claude Code treats the hook error as
+non-blocking and the call goes through. Anyone you let into the session can
+type follow-ups; the session stays supervised. There is no `result` event with
+the cost in app mode.
+
 ## Usage
 
 ```bash

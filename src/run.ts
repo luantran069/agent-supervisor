@@ -19,6 +19,7 @@ import {
   type Options,
   type PermissionResult,
 } from '@anthropic-ai/claude-agent-sdk';
+import { keepDirs, systemAppend } from './instructions.js';
 import { answerQuestions, denyReason, guardToolCall, isDesktopTool, OWNER, type PolicyContext } from './policy.js';
 
 const RUNNER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,14 +36,6 @@ function contextFor(cwd: string, computerUse: boolean): PolicyContext {
   const home = homedir();
   const runnerDirs = [...new Set([RUNNER_DIR, path.join(home, '.claude/skills/agent-supervisor')])];
   return { repoRoot, home, runnerDirs, keepDirs: keepDirs(process.env.AGENT_SUPERVISOR_KEEP_DIRS), computerUse };
-}
-
-/** `AGENT_SUPERVISOR_KEEP_DIRS="db/migrations, test/fixtures"` → repo-relative folders. */
-function keepDirs(value: string | undefined): string[] {
-  return (value ?? '')
-    .split(',')
-    .map((d) => d.trim().replace(/^\.\//, '').replace(/\/+$/, ''))
-    .filter((d) => d && d !== '.' && !d.startsWith('/') && !d.split('/').includes('..'));
 }
 
 const USAGE = `Usage: npm start -- [options] "<task>"
@@ -83,29 +76,6 @@ function brief(input: Record<string, unknown>): string {
   const pick = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url;
   const text = typeof pick === 'string' ? pick : JSON.stringify(input);
   return text.length > 300 ? text.slice(0, 297) + '…' : text;
-}
-
-// ── System prompt ────────────────────────────────────────────────────────────
-
-function systemAppend(cwd: string, computerUse: boolean): string {
-  const parts = [
-    `You are running unattended under a supervisor program. Nobody is watching this session and nobody answers prompts until it ends; ${OWNER} reads the result afterwards.`,
-    'AskUserQuestion is answered automatically with the option whose label contains "(Recommended)" — always mark exactly one option that way (for multiSelect, mark each one you would pick).',
-    `Questions about money, payments, refunds, billing, customers, emails, merges, deploys, releases, publishing, production data, IAM, credentials, secrets or API keys, or about AWS, CDK or Vercel deploys and resources, are for ${OWNER} only: do not use AskUserQuestion for them; write them in plain text at the end of your turn.`,
-    'When a tool call is blocked with "Blocked: …", do not retry it and do not try another way to reach the same result. Note it for the final message and continue with the rest of the work.',
-    `End your final message with a section titled "Decisions needed" listing, for ${OWNER}, every blocked step and human-only question with your recommendation for each — or "Decisions needed: none".`,
-  ];
-  if (computerUse) {
-    parts.push(
-      `Desktop and browser control tools are on for this run, and the supervisor does not check what a click or keystroke does. Do not use them for anything that is ${OWNER}'s decision: merging, deploying, releasing or publishing; sending email, chat messages or comments; payments, purchases or orders; accepting terms or permission dialogs; signing in or typing passwords, tokens or other secrets; changing account, system or security settings. Note those under "Decisions needed" instead.`,
-    );
-  }
-  // Repos that keep agent rules in AGENTS.md (and no CLAUDE.md) would otherwise go unread.
-  const agents = path.join(cwd, 'AGENTS.md');
-  if (existsSync(agents) && !existsSync(path.join(cwd, 'CLAUDE.md'))) {
-    parts.push(`Repository rules from AGENTS.md:\n\n${readFileSync(agents, 'utf8')}`);
-  }
-  return parts.join('\n\n');
 }
 
 // ── Main ─────────────────────────────────────────────────────────────────────
@@ -216,7 +186,7 @@ async function main(): Promise<number> {
     permissionMode: 'default',
     // Layer 2 — the user's and the project's settings deny rules, unchanged.
     settingSources: ['user', 'project'],
-    systemPrompt: { type: 'preset', preset: 'claude_code', append: systemAppend(cwd, computerUse) },
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: systemAppend(cwd, computerUse, OWNER) },
     hooks: { PreToolUse: [{ hooks: [guard], onFailure: 'block' }] },
     canUseTool,
     maxTurns,
