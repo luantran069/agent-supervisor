@@ -43,9 +43,16 @@ first prompt carries the marker line.
    - `permission_mode`: `"bypassPermissions"`. If that is refused, call again
      with `"auto"`; if that is refused too, leave it out.
    - `wake_when_done`: `true`
-5. Reply in one or two lines with a link to the new session
+5. Give this session a readable title too: the app names it after its first
+   message, the raw `/agent-supervisor …` command. Check its title with
+   `mcp__ccd_session_mgmt__get_session` (`session_id`: `"self"`). Only if it
+   still starts with `/agent-supervisor`, call
+   `mcp__ccd_session_mgmt__set_session_title` with `session_id` `"self"` and
+   `Supervisor: <the title from step 4>`. Load either tool with ToolSearch if
+   it is deferred. If the rename is refused, leave the title as it is.
+6. Reply in one or two lines with a link to the new session
    (`[title](#<session id>)`). Do not wait for it in this turn.
-6. When the app wakes you because that session ended its turn, read its last
+7. When the app wakes you because that session ended its turn, read its last
    message (`mcp__ccd_session_mgmt__list_events` if the note is cut off) and
    report: a short summary of what it did and its full "Decisions needed" list,
    word for word. Do not decide any of those items for the user.
